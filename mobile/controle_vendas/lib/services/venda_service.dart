@@ -1,0 +1,211 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'auth_service.dart';
+
+class VendaService {
+  final AuthService _authService = AuthService();
+
+  Future<List<Map<String, dynamic>>> listarVendas() async {
+    final token = await _authService.obterAccessToken();
+
+    if (token == null) {
+      throw Exception('Usuário não autenticado.');
+    }
+
+    final url = Uri.parse('${AuthService.baseUrl}/api/vendas/');
+    final response = await http.get(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      final dados = jsonDecode(response.body) as List;
+
+      return dados
+          .map((venda) => Map<String, dynamic>.from(venda))
+          .toList();
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Você não tem permissão para visualizar vendas.');
+    }
+
+    throw Exception('Erro ao carregar as vendas.');
+  }
+
+  Future<void> cadastrarVenda({
+    required String valor,
+    required String formaPagamento,
+    int? lojaId,
+    String? observacao,
+  }) async {
+    final token = await _authService.obterAccessToken();
+
+    if (token == null) {
+      throw Exception('Usuário não autenticado.');
+    }
+
+    final url = Uri.parse('${AuthService.baseUrl}/api/vendas/');
+
+    final dadosEnvio = <String, dynamic>{
+      'valor': valor,
+      'forma_pagamento': formaPagamento,
+      'observacao': observacao,
+    };
+
+    if (lojaId != null) {
+      dadosEnvio['loja'] = lojaId;
+    }
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(dadosEnvio),
+    );
+
+    if (response.statusCode == 201) return;
+
+    if (response.statusCode == 400) {
+      final dados = jsonDecode(response.body);
+
+      if (dados['valor'] != null) {
+        throw Exception('Verifique o valor informado.');
+      }
+
+      if (dados['forma_pagamento'] != null) {
+        throw Exception('Selecione uma forma de pagamento válida.');
+      }
+
+      if (dados['loja'] != null) {
+        throw Exception('Verifique a loja selecionada.');
+      }
+
+      throw Exception('Verifique os dados informados.');
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Você não tem permissão para cadastrar vendas.');
+    }
+
+    throw Exception('Erro ao cadastrar venda.');
+  }
+
+  Future<void> atualizarVenda({
+    required int vendaId,
+    String? valor,
+    String? formaPagamento,
+    int? lojaId,
+    String? observacao,
+  }) async {
+    final token = await _authService.obterAccessToken();
+
+    if (token == null) {
+      throw Exception('Usuário não autenticado.');
+    }
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/vendas/$vendaId/',
+    );
+
+    final dadosEnvio = <String, dynamic>{};
+
+    if (valor != null) {
+      dadosEnvio['valor'] = valor;
+    }
+
+    if (formaPagamento != null) {
+      dadosEnvio['forma_pagamento'] = formaPagamento;
+    }
+
+    if (lojaId != null) {
+      dadosEnvio['loja'] = lojaId;
+    }
+
+    if (observacao != null) {
+      dadosEnvio['observacao'] = observacao;
+    }
+
+    if (dadosEnvio.isEmpty) {
+      throw Exception('Nenhuma alteração informada.');
+    }
+
+    final response = await http.patch(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(dadosEnvio),
+    );
+
+    if (response.statusCode == 200) return;
+
+    if (response.statusCode == 400) {
+      throw Exception('Verifique os dados informados.');
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Você não tem permissão para editar esta venda.');
+    }
+
+    if (response.statusCode == 404) {
+      throw Exception('Venda não encontrada.');
+    }
+
+    throw Exception('Erro ao atualizar a venda.');
+  }
+
+  Future<void> excluirVenda(int vendaId) async {
+    final token = await _authService.obterAccessToken();
+
+    if (token == null) {
+      throw Exception('Usuário não autenticado.');
+    }
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/vendas/$vendaId/',
+    );
+
+    final response = await http.delete(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 204) return;
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Você não tem permissão para excluir esta venda.');
+    }
+
+    if (response.statusCode == 404) {
+      throw Exception('Venda não encontrada.');
+    }
+
+    throw Exception('Erro ao excluir a venda.');
+  }
+}
