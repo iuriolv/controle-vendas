@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+
+# Django
+backend/staticfiles/
+backend/media/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Flutter / Dart
+mobile/controle_vendas/.dart_tool/
+mobile/controle_vendas/build/
+mobile/controle_vendas/.flutter-plugins
+mobile/controle_vendas/.flutter-plugins-dependencies
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
