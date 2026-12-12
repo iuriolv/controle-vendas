@@ -2,13 +2,12 @@ from django.db import transaction
 from rest_framework.generics import ListCreateAPIView, ListAPIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from apps.lojas.models import Loja
 from .models import Produto, Estoque, MovimentacaoEstoque
-from .serializers import  ProdutoSerializer, EstoqueSerializer, MovimentacaoEstoqueSerializer
-from rest_framework.response import Response
+from .serializers import ProdutoSerializer, EstoqueSerializer, MovimentacaoEstoqueSerializer
 from .permissions import EstoquePermission
 
-# Create your views here.
 class ProdutoListCreateView(ListCreateAPIView):
     queryset = Produto.objects.all()
     serializer_class = ProdutoSerializer
@@ -95,7 +94,8 @@ class EntradaEstoqueView(ListCreateAPIView):
                 'Somente administradores podem registrar entradas.'
             )
 
-        estoque_id = request.data.get('estoque')
+        loja_id = request.data.get('loja')
+        produto_id = request.data.get('produto')
         quantidade = request.data.get('quantidade')
         observacao = request.data.get('observacao', '')
 
@@ -111,15 +111,33 @@ class EntradaEstoqueView(ListCreateAPIView):
                 'quantidade': 'A quantidade deve ser maior que zero.'
             })
 
+        try:
+            loja = Loja.objects.get(pk=loja_id)
+        except (Loja.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({
+                'loja': 'Loja não encontrada.'
+            })
+
+        try:
+            produto = Produto.objects.get(
+                pk=produto_id,
+                ativo=True,
+            )
+        except (Produto.DoesNotExist, ValueError, TypeError):
+            raise ValidationError({
+                'produto': 'Produto não encontrado ou inativo.'
+            })
+
         with transaction.atomic():
-            try:
-                estoque = Estoque.objects.select_for_update().get(
-                    pk=estoque_id
-                )
-            except (Estoque.DoesNotExist, ValueError, TypeError):
-                raise ValidationError({
-                    'estoque': 'Estoque não encontrado.'
-                })
+            estoque, _ = Estoque.objects.get_or_create(
+                loja=loja,
+                produto=produto,
+                defaults={'quantidade': 0},
+            )
+
+            estoque = Estoque.objects.select_for_update().get(
+                pk=estoque.pk
+            )
 
             estoque.quantidade += quantidade
             estoque.save(update_fields=['quantidade'])

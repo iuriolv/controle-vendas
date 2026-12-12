@@ -49,6 +49,52 @@ class EstoqueService {
     throw Exception('Erro ao carregar os produtos.');
   }
 
+  Future<void> cadastrarProduto({
+    required String nome,
+    String? descricao,
+    required double precoVenda,
+    bool ativo = true,
+  }) async {
+    final token = await _obterToken();
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/estoque/produtos/',
+    );
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'nome': nome,
+        'descricao': descricao ?? '',
+        'preco_venda': precoVenda.toStringAsFixed(2),
+        'ativo': ativo,
+      }),
+    );
+
+    if (response.statusCode == 201) {
+      return;
+    }
+
+    if (response.statusCode == 400) {
+      final dados = jsonDecode(response.body);
+      throw Exception(dados.toString());
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Somente administradores podem cadastrar produtos.');
+    }
+
+    throw Exception('Erro ao cadastrar produto.');
+  }
+
   Future<List<Map<String, dynamic>>> listarEstoque({
     required int lojaId,
   }) async {
@@ -83,5 +129,51 @@ class EstoqueService {
     }
 
     throw Exception('Erro ao carregar o estoque.');
+  }
+
+  Future<void> registrarEntrada({
+    required int lojaId,
+    required int produtoId,
+    required int quantidade,
+    String? observacao,
+  }) async {
+    final token = await _obterToken();
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/estoque/entradas/',
+    );
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'loja': lojaId,
+        'produto': produtoId,
+        'quantidade': quantidade,
+        'observacao': observacao ?? '',
+      }),
+    );
+
+    if (response.statusCode == 201) {
+      return;
+    }
+
+    if (response.statusCode == 400) {
+      final dados = jsonDecode(response.body);
+      throw Exception(dados.toString());
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Somente administradores podem registrar entradas.');
+    }
+
+    throw Exception('Erro ao registrar entrada no estoque.');
   }
 }

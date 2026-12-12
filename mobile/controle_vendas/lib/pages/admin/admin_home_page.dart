@@ -4,6 +4,7 @@ import 'lojas_page.dart';
 import 'usuarios_page.dart';
 import 'vendas/vendas_page.dart';
 import 'dashboard_page.dart';
+import 'estoque_page.dart';
 
 class AdminHomePage extends StatelessWidget {
   final String username;
@@ -102,6 +103,18 @@ class AdminHomePage extends StatelessWidget {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const VendasPage(),
+                  ),
+                );
+              },
+            ),
+            _AdminMenuCard(
+              icon: Icons.inventory_2_outlined,
+              titulo: 'Estoque',
+              descricao: 'Gerenciar produtos e movimentações de estoque',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const EstoquePage(),
                   ),
                 );
               },
