@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../main.dart';
 import '../../../services/loja_service.dart';
+import '../../../services/estoque_service.dart';
 import '../../../services/venda_service.dart';
 
 class NovaVendaPage extends StatefulWidget {
@@ -23,17 +24,24 @@ class NovaVendaPage extends StatefulWidget {
 
 class _NovaVendaPageState extends State<NovaVendaPage> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _valorController = TextEditingController();
   final TextEditingController _observacaoController =
       TextEditingController();
 
   final VendaService _vendaService = VendaService();
   final LojaService _lojaService = LojaService();
+  final EstoqueService _estoqueService = EstoqueService();
 
   String? _formaPagamento;
   int? _lojaSelecionada;
+
   List<Map<String, dynamic>> _lojas = [];
+  List<Map<String, dynamic>> _produtos = [];
+  List<Map<String, dynamic>> _estoque = [];
+
+  final Map<int, int> _quantidades = {};
+
   bool _carregandoLojas = false;
+  bool _carregandoProdutos = false;
   bool _salvando = false;
 
   final List<Map<String, String>> _formasPagamento = [
@@ -49,34 +57,58 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
 
   bool get _ehEdicao => widget.venda != null;
 
+  double _preco(Map<String, dynamic> produto) {
+    return double.tryParse(
+          produto['preco_venda'].toString().replaceAll(',', '.'),
+        ) ??
+        0;
+  }
+
+  int _estoqueDisponivel(int produtoId) {
+    final registro = _estoque.where(
+      (item) => item['produto'] == produtoId,
+    );
+
+    if (registro.isEmpty) return 0;
+
+    return int.tryParse(
+          registro.first['quantidade'].toString(),
+        ) ??
+        0;
+  }
+
+  double get _valorTotal {
+    double total = 0;
+
+    for (final produto in _produtos) {
+      final id = produto['id'] as int;
+      final quantidade = _quantidades[id] ?? 0;
+
+      total += _preco(produto) * quantidade;
+    }
+
+    return total;
+  }
+
+  String _formatarMoeda(double valor) {
+    return 'R\$ ${valor.toStringAsFixed(2).replaceAll('.', ',')}';
+  }
+
   @override
   void initState() {
     super.initState();
 
-    if (_ehEdicao) {
-      _valorController.text =
-          widget.venda!['valor'].toString();
-
-      _observacaoController.text =
-          widget.venda!['observacao']?.toString() ?? '';
-
-      _formaPagamento =
-          widget.venda!['forma_pagamento']?.toString();
-
-      _lojaSelecionada =
-          widget.venda!['loja'] as int?;
-    } else {
-      _lojaSelecionada = widget.lojaId;
-    }
+    _lojaSelecionada = widget.lojaId;
 
     if (_ehAdministrador) {
       _carregarLojas();
+    } else if (_lojaSelecionada != null) {
+      _carregarProdutosEstoque();
     }
   }
 
   @override
   void dispose() {
-    _valorController.dispose();
     _observacaoController.dispose();
     super.dispose();
   }
@@ -103,6 +135,10 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
 
         _carregandoLojas = false;
       });
+
+      if (_lojaSelecionada != null) {
+        await _carregarProdutosEstoque();
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -110,77 +146,103 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
         _carregandoLojas = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.toString().replaceFirst('Exception: ', ''),
-          ),
-        ),
-      );
+      _mostrarMensagem(e);
     }
   }
 
-  double? _converterValor(String texto) {
-    String valor = texto.trim().replaceAll(' ', '');
+  Future<void> _carregarProdutosEstoque() async {
+    if (_lojaSelecionada == null) return;
 
-    if (valor.isEmpty) return null;
+    setState(() {
+      _carregandoProdutos = true;
+      _produtos = [];
+      _estoque = [];
+      _quantidades.clear();
+    });
 
-    final temVirgula = valor.contains(',');
-    final temPonto = valor.contains('.');
+    try {
+      final produtos = await _estoqueService.listarProdutos();
 
-    if (temVirgula && temPonto) {
-      if (valor.lastIndexOf(',') > valor.lastIndexOf('.')) {
-        valor = valor
-            .replaceAll('.', '')
-            .replaceAll(',', '.');
-      } else {
-        valor = valor.replaceAll(',', '');
-      }
-    } else if (temVirgula) {
-      valor = valor.replaceAll(',', '.');
+      final estoque = await _estoqueService.listarEstoque(
+        lojaId: _lojaSelecionada!,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _produtos = produtos;
+        _estoque = estoque;
+        _carregandoProdutos = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoProdutos = false;
+      });
+
+      _mostrarMensagem(e);
     }
+  }
 
-    return double.tryParse(valor);
+  void _alterarQuantidade(int produtoId, int quantidade) {
+    setState(() {
+      _quantidades[produtoId] = quantidade;
+    });
+  }
+
+  void _mostrarMensagem(Object erro) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          erro.toString().replaceFirst('Exception: ', ''),
+        ),
+      ),
+    );
   }
 
   Future<void> _salvarVenda() async {
-    if (!_formKey.currentState!.validate()) {
+    if (_ehEdicao) {
+      _mostrarMensagem(
+        'A edição de vendas ainda não está disponível.',
+      );
       return;
     }
 
-    final valor = _converterValor(_valorController.text);
+    if (!_formKey.currentState!.validate()) return;
 
-    if (valor == null || valor <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Informe um valor válido para a venda.',
-          ),
-        ),
-      );
+    if (_lojaSelecionada == null) {
+      _mostrarMensagem('Selecione uma loja.');
       return;
     }
 
     if (_formaPagamento == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Selecione uma forma de pagamento.',
-          ),
-        ),
-      );
+      _mostrarMensagem('Selecione uma forma de pagamento.');
       return;
     }
 
-    if (_lojaSelecionada == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Selecione uma loja para a venda.',
-          ),
-        ),
-      );
+    final itens = _quantidades.entries
+        .where((item) => item.value > 0)
+        .map(
+          (item) => {
+            'produto': item.key,
+            'quantidade': item.value,
+          },
+        )
+        .toList();
+
+    if (itens.isEmpty) {
+      _mostrarMensagem('Adicione pelo menos um produto à venda.');
       return;
+    }
+
+    for (final item in itens) {
+      final disponivel = _estoqueDisponivel(item['produto'] as int);
+
+      if ((item['quantidade'] as int) > disponivel) {
+        _mostrarMensagem('Quantidade maior que o estoque disponível.');
+        return;
+      }
     }
 
     setState(() {
@@ -188,46 +250,25 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
     });
 
     try {
-      if (_ehEdicao) {
-        await _vendaService.atualizarVenda(
-          vendaId: widget.venda!['id'] as int,
-          valor: valor.toStringAsFixed(2),
-          formaPagamento: _formaPagamento!,
-          lojaId: _lojaSelecionada,
-          observacao: _observacaoController.text.trim(),
-        );
-      } else {
-        await _vendaService.cadastrarVenda(
-          valor: valor.toStringAsFixed(2),
-          formaPagamento: _formaPagamento!,
-          lojaId: _lojaSelecionada,
-          observacao: _observacaoController.text.trim(),
-        );
-      }
+      await _vendaService.cadastrarVenda(
+        itens: itens,
+        formaPagamento: _formaPagamento!,
+        lojaId: _lojaSelecionada,
+        observacao: _observacaoController.text.trim(),
+      );
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _ehEdicao
-                ? 'Venda atualizada com sucesso!'
-                : 'Venda cadastrada com sucesso!',
-          ),
+        const SnackBar(
+          content: Text('Venda cadastrada com sucesso!'),
         ),
       );
 
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.toString().replaceFirst('Exception: ', ''),
-          ),
-        ),
-      );
+      _mostrarMensagem(e);
     } finally {
       if (mounted) {
         setState(() {
@@ -244,11 +285,9 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
       appBar: AppBar(
         backgroundColor: AppColors.roxoEscuro,
         foregroundColor: AppColors.branco,
-        title: Text(
-          _ehEdicao ? 'Editar venda' : 'Nova venda',
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
+        title: const Text(
+          'Nova venda',
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       body: SingleChildScrollView(
@@ -258,11 +297,9 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _ehEdicao
-                    ? 'Alterar dados da venda #${widget.venda!['id']}'
-                    : 'Dados da venda',
-                style: const TextStyle(
+              const Text(
+                'Dados da venda',
+                style: TextStyle(
                   color: AppColors.roxoEscuro,
                   fontSize: 21,
                   fontWeight: FontWeight.bold,
@@ -271,38 +308,213 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
 
               const SizedBox(height: 20),
 
-              TextFormField(
-                controller: _valorController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Valor da venda',
-                  hintText: 'Ex.: 25,50',
-                  prefixText: 'R\$ ',
-                  filled: true,
-                  fillColor: AppColors.branco,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+              if (_ehAdministrador)
+                _carregandoLojas
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.roxo,
+                        ),
+                      )
+                    : DropdownButtonFormField<int>(
+                        initialValue: _lojaSelecionada,
+                        decoration: InputDecoration(
+                          labelText: 'Loja',
+                          filled: true,
+                          fillColor: AppColors.branco,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        items: _lojas.map((loja) {
+                          return DropdownMenuItem<int>(
+                            value: loja['id'] as int,
+                            child: Text(loja['nome'].toString()),
+                          );
+                        }).toList(),
+                        onChanged: (valor) {
+                          setState(() {
+                            _lojaSelecionada = valor;
+                          });
+
+                          _carregarProdutosEstoque();
+                        },
+                        validator: (value) {
+                          if (value == null) {
+                            return 'Selecione uma loja.';
+                          }
+                          return null;
+                        },
+                      )
+              else
+                TextFormField(
+                  initialValue: widget.nomeLoja ?? '',
+                  readOnly: true,
+                  decoration: InputDecoration(
+                    labelText: 'Loja',
+                    filled: true,
+                    fillColor: AppColors.branco,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Informe o valor da venda.';
-                  }
 
-                  final numero = _converterValor(value);
+              const SizedBox(height: 24),
 
-                  if (numero == null || numero <= 0) {
-                    return 'Informe um valor válido.';
-                  }
-
-                  return null;
-                },
+              const Text(
+                'Produtos',
+                style: TextStyle(
+                  color: AppColors.roxoEscuro,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
+
+              if (_carregandoProdutos)
+                const Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.roxo,
+                  ),
+                )
+              else if (_lojaSelecionada == null)
+                const Text(
+                  'Selecione uma loja para visualizar os produtos.',
+                )
+              else if (_produtos.isEmpty)
+                const Text(
+                  'Nenhum produto cadastrado.',
+                )
+              else
+                ..._produtos.map((produto) {
+                  final id = produto['id'] as int;
+                  final quantidade = _quantidades[id] ?? 0;
+                  final disponivel = _estoqueDisponivel(id);
+                  final preco = _preco(produto);
+
+                  return Card(
+                    color: AppColors.branco,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            produto['nome'].toString(),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.roxoEscuro,
+                            ),
+                          ),
+
+                          const SizedBox(height: 6),
+
+                          Text(
+                            'Preço: ${_formatarMoeda(preco)}',
+                          ),
+
+                          Text(
+                            'Disponível: $disponivel unidades',
+                            style: TextStyle(
+                              color: disponivel > 0
+                                  ? Colors.green
+                                  : Colors.red,
+                            ),
+                          ),
+
+                          const SizedBox(height: 10),
+
+                          Row(
+                            children: [
+                              IconButton(
+                                onPressed: quantidade > 0
+                                    ? () => _alterarQuantidade(
+                                          id,
+                                          quantidade - 1,
+                                        )
+                                    : null,
+                                icon: const Icon(
+                                  Icons.remove_circle_outline,
+                                ),
+                                color: AppColors.roxo,
+                              ),
+
+                              Text(
+                                quantidade.toString(),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+
+                              IconButton(
+                                onPressed: quantidade < disponivel
+                                    ? () => _alterarQuantidade(
+                                          id,
+                                          quantidade + 1,
+                                        )
+                                    : null,
+                                icon: const Icon(
+                                  Icons.add_circle_outline,
+                                ),
+                                color: AppColors.roxo,
+                              ),
+
+                              const Spacer(),
+
+                              Text(
+                                _formatarMoeda(preco * quantidade),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.roxoEscuro,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+
+              const SizedBox(height: 16),
+
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.roxoEscuro,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Total da venda',
+                      style: TextStyle(
+                        color: AppColors.branco,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      _formatarMoeda(_valorTotal),
+                      style: const TextStyle(
+                        color: AppColors.branco,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
 
               DropdownButtonFormField<String>(
                 initialValue: _formaPagamento,
@@ -325,68 +537,7 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
                     _formaPagamento = valor;
                   });
                 },
-                validator: (value) {
-                  if (value == null) {
-                    return 'Selecione uma forma de pagamento.';
-                  }
-
-                  return null;
-                },
               ),
-
-              const SizedBox(height: 18),
-
-              if (_ehAdministrador)
-                _carregandoLojas
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: AppColors.roxo,
-                        ),
-                      )
-                    : DropdownButtonFormField<int>(
-                        initialValue: _lojaSelecionada,
-                        decoration: InputDecoration(
-                          labelText: 'Loja',
-                          filled: true,
-                          fillColor: AppColors.branco,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        items: _lojas.map((loja) {
-                          return DropdownMenuItem<int>(
-                            value: loja['id'] as int,
-                            child: Text(
-                              loja['nome'].toString(),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (valor) {
-                          setState(() {
-                            _lojaSelecionada = valor;
-                          });
-                        },
-                        validator: (value) {
-                          if (value == null) {
-                            return 'Selecione uma loja.';
-                          }
-
-                          return null;
-                        },
-                      )
-              else
-                TextFormField(
-                  initialValue: widget.nomeLoja ?? '',
-                  readOnly: true,
-                  decoration: InputDecoration(
-                    labelText: 'Loja',
-                    filled: true,
-                    fillColor: AppColors.branco,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
 
               const SizedBox(height: 18),
 
@@ -409,7 +560,10 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
               SizedBox(
                 height: 52,
                 child: ElevatedButton.icon(
-                  onPressed: _salvando || _carregandoLojas
+                  onPressed: _salvando ||
+                          _carregandoLojas ||
+                          _carregandoProdutos ||
+                          _ehEdicao
                       ? null
                       : _salvarVenda,
                   style: ElevatedButton.styleFrom(
@@ -430,11 +584,7 @@ class _NovaVendaPageState extends State<NovaVendaPage> {
                         )
                       : const Icon(Icons.save_outlined),
                   label: Text(
-                    _salvando
-                        ? 'Salvando...'
-                        : _ehEdicao
-                            ? 'Salvar alterações'
-                            : 'Salvar venda',
+                    _salvando ? 'Salvando...' : 'Salvar venda',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,

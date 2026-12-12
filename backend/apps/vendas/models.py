@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from apps.estoque.models import Produto
 
 # Create your models here.
 class Venda(models.Model):
@@ -54,3 +55,37 @@ class Venda(models.Model):
 
     def __str__(self):
         return f'{self.loja.nome} - R$ {self.valor} - {self.forma_pagamento}'
+
+class ItemVenda(models.Model):
+
+    venda = models.ForeignKey(
+        Venda,
+        on_delete=models.CASCADE,
+        related_name='itens',
+    )
+
+    produto = models.ForeignKey(
+        Produto,
+        on_delete=models.PROTECT,
+        related_name='itens_venda',
+    )
+
+    quantidade = models.PositiveIntegerField()
+
+    preco_unitario = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+    )
+
+    class Meta:
+        db_table = 'itens_venda'
+        ordering = ['id']
+        verbose_name = 'Item da venda'
+        verbose_name_plural = 'Itens da venda'
+
+    @property
+    def subtotal(self):
+        return self.quantidade * self.preco_unitario
+
+    def __str__(self):
+        return f'{self.produto.nome} - {self.quantidade} unidade(s)'

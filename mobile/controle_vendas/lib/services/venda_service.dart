@@ -13,6 +13,7 @@ class VendaService {
     }
 
     final url = Uri.parse('${AuthService.baseUrl}/api/vendas/');
+
     final response = await http.get(
       url,
       headers: {
@@ -41,7 +42,7 @@ class VendaService {
   }
 
   Future<void> cadastrarVenda({
-    required String valor,
+    required List<Map<String, dynamic>> itens,
     required String formaPagamento,
     int? lojaId,
     String? observacao,
@@ -55,7 +56,7 @@ class VendaService {
     final url = Uri.parse('${AuthService.baseUrl}/api/vendas/');
 
     final dadosEnvio = <String, dynamic>{
-      'valor': valor,
+      'itens': itens,
       'forma_pagamento': formaPagamento,
       'observacao': observacao,
     };
@@ -78,19 +79,19 @@ class VendaService {
     if (response.statusCode == 400) {
       final dados = jsonDecode(response.body);
 
-      if (dados['valor'] != null) {
-        throw Exception('Verifique o valor informado.');
+      if (dados['estoque'] != null) {
+        throw Exception(dados['estoque'].toString());
       }
 
-      if (dados['forma_pagamento'] != null) {
-        throw Exception('Selecione uma forma de pagamento válida.');
+      if (dados['itens'] != null) {
+        throw Exception(dados['itens'].toString());
       }
 
       if (dados['loja'] != null) {
-        throw Exception('Verifique a loja selecionada.');
+        throw Exception(dados['loja'].toString());
       }
 
-      throw Exception('Verifique os dados informados.');
+      throw Exception('Verifique os dados da venda.');
     }
 
     if (response.statusCode == 401) {
@@ -101,7 +102,7 @@ class VendaService {
       throw Exception('Você não tem permissão para cadastrar vendas.');
     }
 
-    throw Exception('Erro ao cadastrar venda.');
+    throw Exception('Erro ao cadastrar venda: ${response.body}');
   }
 
   Future<void> atualizarVenda({

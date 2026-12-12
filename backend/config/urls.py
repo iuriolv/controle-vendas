@@ -16,7 +16,7 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
-from rest_framework_simplejwt.views import (TokenObtainPairView, TokenRefreshView)
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -25,4 +25,5 @@ urlpatterns = [
     path('api/vendas/', include('apps.vendas.urls')),
     path('api/usuarios/', include('apps.usuarios.urls')),
     path('api/lojas/', include('apps.lojas.urls')),
+    path('api/estoque/', include('apps.estoque.urls')),
 ]

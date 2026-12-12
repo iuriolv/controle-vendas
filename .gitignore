@@ -26,3 +26,8 @@ mobile/controle_vendas/.flutter-plugins-dependencies
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Assinatura Android
+**/key.properties
+*.jks
+*.keystore

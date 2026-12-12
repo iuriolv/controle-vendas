@@ -1,13 +1,24 @@
-from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
-from rest_framework.exceptions import ValidationError
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+from django.db.models import Sum, Count
+from django.utils import timezone
+from rest_framework.generics import (
+    ListCreateAPIView,
+    RetrieveUpdateDestroyAPIView,
+)
+from rest_framework.exceptions import (
+    ValidationError,
+    MethodNotAllowed,
+)
+from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
-from .models import Venda
+from apps.lojas.models import Loja
+from .models import Venda, ItemVenda
 from .serializers import VendaSerializer
 from .permissions import VendaPermission
 
 class VendaListCreateView(ListCreateAPIView):
-
     serializer_class = VendaSerializer
     permission_classes = [VendaPermission]
 
@@ -17,6 +28,9 @@ class VendaListCreateView(ListCreateAPIView):
         vendas = Venda.objects.select_related(
             'loja',
             'usuario'
+        ).prefetch_related(
+            'itens',
+            'itens__produto'
         )
 
         if usuario.tipo_usuario == 'ADMINISTRADOR':
@@ -37,12 +51,9 @@ class VendaListCreateView(ListCreateAPIView):
             serializer.save(usuario=usuario)
 
         else:
-            raise ValidationError(
-                'Tipo de usuário inválido.'
-            )
+            raise ValidationError('Tipo de usuário inválido.')
 
 class VendaDetailView(RetrieveUpdateDestroyAPIView):
-
     serializer_class = VendaSerializer
     permission_classes = [VendaPermission]
 
@@ -52,6 +63,9 @@ class VendaDetailView(RetrieveUpdateDestroyAPIView):
         vendas = Venda.objects.select_related(
             'loja',
             'usuario'
+        ).prefetch_related(
+            'itens',
+            'itens__produto'
         )
 
         if usuario.tipo_usuario == 'ADMINISTRADOR':
@@ -60,36 +74,125 @@ class VendaDetailView(RetrieveUpdateDestroyAPIView):
         return vendas.filter(loja=usuario.loja)
 
     def put(self, request, *args, **kwargs):
-        venda = self.get_object()
-
-        serializer = self.get_serializer(
-            venda,
-            data=request.data
-        )
-
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-
-        return Response(serializer.data)
+        raise MethodNotAllowed('PUT')
 
     def patch(self, request, *args, **kwargs):
-        venda = self.get_object()
-
-        serializer = self.get_serializer(
-            venda,
-            data=request.data,
-            partial=True
-        )
-
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-
-        return Response(serializer.data)
+        raise MethodNotAllowed('PATCH')
 
     def delete(self, request, *args, **kwargs):
-        venda = self.get_object()
-        venda.delete()
+        raise MethodNotAllowed('DELETE')
 
-        return Response(
-            status=status.HTTP_204_NO_CONTENT
+class FechamentoDiarioView(APIView):
+    permission_classes = [VendaPermission]
+
+    def get(self, request):
+        usuario = request.user
+
+        if usuario.tipo_usuario == 'VENDEDOR':
+            loja = usuario.loja
+
+        else:
+            loja_id = request.query_params.get('loja')
+
+            if not loja_id:
+                raise ValidationError({
+                    'loja': 'O administrador deve informar a loja.'
+                })
+
+            try:
+                loja = Loja.objects.get(pk=loja_id)
+
+            except (Loja.DoesNotExist, ValueError):
+                raise ValidationError({
+                    'loja': 'Loja não encontrada.'
+                })
+
+        data_informada = request.query_params.get('data')
+
+        if data_informada:
+            try:
+                data_fechamento = date.fromisoformat(
+                    data_informada
+                )
+
+            except ValueError:
+                raise ValidationError({
+                    'data': 'Informe a data no formato AAAA-MM-DD.'
+                })
+
+        else:
+            data_fechamento = timezone.localdate()
+
+        vendas = Venda.objects.filter(
+            loja=loja,
+            data_hora__date=data_fechamento
         )
+
+        resumo = vendas.aggregate(
+            quantidade_vendas=Count('id'),
+            faturamento_total=Sum('valor')
+        )
+
+        faturamento_total = (
+            resumo['faturamento_total'] or Decimal('0.00')
+        )
+
+        itens_venda = ItemVenda.objects.filter(
+            venda__in=vendas
+        ).select_related('produto')
+
+        resumo_produtos = defaultdict(lambda: {
+            'produto_id': None,
+            'produto_nome': '',
+            'quantidade': 0,
+            'faturamento': Decimal('0.00'),
+        })
+
+        for item in itens_venda:
+            produto = resumo_produtos[item.produto_id]
+            produto['produto_id'] = item.produto_id
+            produto['produto_nome'] = item.produto.nome
+            produto['quantidade'] += item.quantidade
+            produto['faturamento'] += (
+                item.preco_unitario * item.quantidade
+            )
+
+        total_unidades = sum(
+            produto['quantidade']
+            for produto in resumo_produtos.values()
+        )
+
+        produtos_resultado = [
+            {
+                'produto_id': produto['produto_id'],
+                'produto_nome': produto['produto_nome'],
+                'quantidade': produto['quantidade'],
+                'faturamento': f"{produto['faturamento']:.2f}",
+            }
+            for produto in sorted(
+                resumo_produtos.values(),
+                key=lambda produto: produto['produto_nome']
+            )
+        ]
+
+        vendas_antigas = vendas.filter(
+            itens__isnull=True
+        ).aggregate(
+            faturamento=Sum('valor')
+        )
+
+        faturamento_sem_itens = (
+            vendas_antigas['faturamento'] or Decimal('0.00')
+        )
+
+        return Response({
+            'data': data_fechamento.isoformat(),
+            'loja': loja.nome,
+            'quantidade_vendas': resumo['quantidade_vendas'],
+            'total_unidades_vendidas': total_unidades,
+            'faturamento_total': f"{faturamento_total:.2f}",
+            'faturamento_por_produto': produtos_resultado,
+            'faturamento_vendas_sem_itens': (
+                f"{faturamento_sem_itens:.2f}"
+            ),
+        })
