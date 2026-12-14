@@ -6,6 +6,7 @@ import 'vendas/vendas_page.dart';
 import 'dashboard_page.dart';
 import 'estoque_page.dart';
 import 'movimentacoes_page.dart';
+import 'fechamento_page.dart';
 
 class AdminHomePage extends StatelessWidget {
   final String username;
@@ -104,6 +105,18 @@ class AdminHomePage extends StatelessWidget {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const VendasPage(),
+                  ),
+                );
+              },
+            ),
+            _AdminMenuCard(
+              icon: Icons.attach_money_outlined,
+              titulo: 'Fechamento',
+              descricao: 'Fechamento diário de vendas',
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const FechamentoPage(),
                   ),
                 );
               },
