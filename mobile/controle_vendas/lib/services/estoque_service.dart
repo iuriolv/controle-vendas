@@ -176,4 +176,38 @@ class EstoqueService {
 
     throw Exception('Erro ao registrar entrada no estoque.');
   }
+
+    Future<List<Map<String, dynamic>>> listarMovimentacoes() async {
+    final token = await _obterToken();
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/estoque/movimentacoes/',
+    );
+
+    final response = await http.get(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      final dados = jsonDecode(response.body) as List;
+
+      return dados
+          .map((movimentacao) => Map<String, dynamic>.from(movimentacao))
+          .toList();
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Você não tem permissão para visualizar as movimentações.');
+    }
+
+    throw Exception('Erro ao carregar o histórico de movimentações.');
+  }
 }

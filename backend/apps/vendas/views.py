@@ -3,14 +3,8 @@ from datetime import date
 from decimal import Decimal
 from django.db.models import Sum, Count
 from django.utils import timezone
-from rest_framework.generics import (
-    ListCreateAPIView,
-    RetrieveUpdateDestroyAPIView,
-)
-from rest_framework.exceptions import (
-    ValidationError,
-    MethodNotAllowed,
-)
+from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
+from rest_framework.exceptions import ValidationError, MethodNotAllowed
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from apps.lojas.models import Loja
@@ -137,6 +131,22 @@ class FechamentoDiarioView(APIView):
             resumo['faturamento_total'] or Decimal('0.00')
         )
 
+        pagamentos = vendas.values(
+            'forma_pagamento'
+        ).annotate(
+            quantidade_vendas=Count('id'),
+            faturamento=Sum('valor')
+        ).order_by('forma_pagamento')
+
+        faturamento_por_pagamento = [
+            {
+                'forma_pagamento': pagamento['forma_pagamento'],
+                'quantidade_vendas': pagamento['quantidade_vendas'],
+                'faturamento': f"{pagamento['faturamento'] or Decimal('0.00'):.2f}",
+            }
+            for pagamento in pagamentos
+        ]
+
         itens_venda = ItemVenda.objects.filter(
             venda__in=vendas
         ).select_related('produto')
@@ -192,6 +202,7 @@ class FechamentoDiarioView(APIView):
             'total_unidades_vendidas': total_unidades,
             'faturamento_total': f"{faturamento_total:.2f}",
             'faturamento_por_produto': produtos_resultado,
+            'faturamento_por_forma_pagamento': faturamento_por_pagamento,
             'faturamento_vendas_sem_itens': (
                 f"{faturamento_sem_itens:.2f}"
             ),
