@@ -207,3 +207,139 @@ class FechamentoDiarioView(APIView):
                 f"{faturamento_sem_itens:.2f}"
             ),
         })
+    
+class FechamentoPeriodoView(APIView):
+    permission_classes = [VendaPermission]
+
+    def get(self, request):
+        usuario = request.user
+
+        if usuario.tipo_usuario == 'VENDEDOR':
+            loja = usuario.loja
+        else:
+            loja_id = request.query_params.get('loja')
+
+            if not loja_id:
+                raise ValidationError({
+                    'loja': 'O administrador deve informar a loja.'
+                })
+
+            try:
+                loja = Loja.objects.get(pk=loja_id)
+            except (Loja.DoesNotExist, ValueError):
+                raise ValidationError({
+                    'loja': 'Loja não encontrada.'
+                })
+
+        data_inicio = request.query_params.get('data_inicio')
+        data_fim = request.query_params.get('data_fim')
+
+        if not data_inicio or not data_fim:
+            raise ValidationError({
+                'datas': 'Informe a data inicial e a data final.'
+            })
+
+        try:
+            data_inicio = date.fromisoformat(data_inicio)
+            data_fim = date.fromisoformat(data_fim)
+        except ValueError:
+            raise ValidationError({
+                'datas': 'Informe as datas no formato AAAA-MM-DD.'
+            })
+
+        if data_inicio > data_fim:
+            raise ValidationError({
+                'datas': 'A data inicial não pode ser posterior à data final.'
+            })
+
+        vendas = Venda.objects.filter(
+            loja=loja,
+            data_hora__date__range=(data_inicio, data_fim)
+        )
+
+        resumo = vendas.aggregate(
+            quantidade_vendas=Count('id'),
+            faturamento_total=Sum('valor')
+        )
+
+        faturamento_total = (
+            resumo['faturamento_total'] or Decimal('0.00')
+        )
+
+        pagamentos = vendas.values(
+            'forma_pagamento'
+        ).annotate(
+            quantidade_vendas=Count('id'),
+            faturamento=Sum('valor')
+        ).order_by('forma_pagamento')
+
+        faturamento_por_pagamento = [
+            {
+                'forma_pagamento': pagamento['forma_pagamento'],
+                'quantidade_vendas': pagamento['quantidade_vendas'],
+                'faturamento': f"{pagamento['faturamento'] or Decimal('0.00'):.2f}",
+            }
+            for pagamento in pagamentos
+        ]
+
+        itens_venda = ItemVenda.objects.filter(
+            venda__in=vendas
+        ).select_related('produto')
+
+        resumo_produtos = defaultdict(lambda: {
+            'produto_id': None,
+            'produto_nome': '',
+            'quantidade': 0,
+            'faturamento': Decimal('0.00'),
+        })
+
+        for item in itens_venda:
+            produto = resumo_produtos[item.produto_id]
+            produto['produto_id'] = item.produto_id
+            produto['produto_nome'] = item.produto.nome
+            produto['quantidade'] += item.quantidade
+            produto['faturamento'] += (
+                item.preco_unitario * item.quantidade
+            )
+
+        total_unidades = sum(
+            produto['quantidade']
+            for produto in resumo_produtos.values()
+        )
+
+        produtos_resultado = [
+            {
+                'produto_id': produto['produto_id'],
+                'produto_nome': produto['produto_nome'],
+                'quantidade': produto['quantidade'],
+                'faturamento': f"{produto['faturamento']:.2f}",
+            }
+            for produto in sorted(
+                resumo_produtos.values(),
+                key=lambda produto: produto['produto_nome']
+            )
+        ]
+
+        vendas_antigas = vendas.filter(
+            itens__isnull=True
+        ).aggregate(
+            faturamento=Sum('valor')
+        )
+
+        faturamento_sem_itens = (
+            vendas_antigas['faturamento'] or Decimal('0.00')
+        )
+
+        return Response({
+            'data_inicio': data_inicio.isoformat(),
+            'data_fim': data_fim.isoformat(),
+            'loja': loja.nome,
+            'quantidade_vendas': resumo['quantidade_vendas'],
+            'total_unidades_vendidas': total_unidades,
+            'faturamento_total': f"{faturamento_total:.2f}",
+            'faturamento_por_produto': produtos_resultado,
+            'faturamento_por_forma_pagamento': faturamento_por_pagamento,
+            'faturamento_vendas_sem_itens': (
+                f"{faturamento_sem_itens:.2f}"
+            ),
+        })
