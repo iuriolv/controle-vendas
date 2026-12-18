@@ -1,7 +1,7 @@
 from django.db import transaction
 from rest_framework.generics import ListCreateAPIView, ListAPIView
+from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from apps.lojas.models import Loja
 from .models import Produto, Estoque, MovimentacaoEstoque
@@ -156,3 +156,82 @@ class EntradaEstoqueView(ListCreateAPIView):
             serializer.data,
             status=201,
         )
+
+class LimparEstoqueView(APIView):
+    permission_classes = [EstoquePermission]
+
+    def post(self, request):
+        usuario = request.user
+
+        if usuario.tipo_usuario != 'ADMINISTRADOR':
+            raise PermissionDenied(
+                'Somente administradores podem limpar o estoque.'
+            )
+
+        loja_id = request.data.get('loja')
+        todas = request.data.get('todas', False)
+
+        if not isinstance(todas, bool):
+            raise ValidationError({
+                'todas': 'Informe um valor booleano válido.'
+            })
+
+        if todas and loja_id is not None:
+            raise ValidationError(
+                'Informe uma loja específica ou selecione todas as lojas.'
+            )
+
+        if not todas and loja_id is None:
+            raise ValidationError({
+                'loja': 'Informe a loja ou selecione todas as lojas.'
+            })
+
+        filtro = Estoque.objects.filter(quantidade__gt=0)
+
+        if not todas:
+            try:
+                loja = Loja.objects.get(pk=loja_id)
+            except (Loja.DoesNotExist, ValueError, TypeError):
+                raise ValidationError({
+                    'loja': 'Loja não encontrada.'
+                })
+
+            filtro = filtro.filter(loja=loja)
+
+        produtos_ajustados = 0
+        quantidade_total = 0
+
+        with transaction.atomic():
+            estoques = list(
+                filtro.select_for_update().select_related(
+                    'produto',
+                    'loja',
+                )
+            )
+
+            for estoque in estoques:
+                quantidade_anterior = estoque.quantidade
+
+                MovimentacaoEstoque.objects.create(
+                    estoque=estoque,
+                    usuario=usuario,
+                    tipo=(
+                        MovimentacaoEstoque.TipoMovimentacao.AJUSTE_SAIDA
+                    ),
+                    quantidade=quantidade_anterior,
+                    observacao=(
+                        'Limpeza de estoque realizada pelo administrador.'
+                    ),
+                )
+
+                estoque.quantidade = 0
+                estoque.save(update_fields=['quantidade'])
+
+                produtos_ajustados += 1
+                quantidade_total += quantidade_anterior
+
+        return Response({
+            'mensagem': 'Limpeza de estoque realizada com sucesso.',
+            'produtos_ajustados': produtos_ajustados,
+            'quantidade_total': quantidade_total,
+        })
