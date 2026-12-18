@@ -75,9 +75,7 @@ class EstoqueService {
       }),
     );
 
-    if (response.statusCode == 201) {
-      return;
-    }
+    if (response.statusCode == 201) return;
 
     if (response.statusCode == 400) {
       final dados = jsonDecode(response.body);
@@ -93,6 +91,39 @@ class EstoqueService {
     }
 
     throw Exception('Erro ao cadastrar produto.');
+  }
+
+  Future<void> inativarProduto(int produtoId) async {
+    final token = await _obterToken();
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/estoque/produtos/$produtoId/inativar/',
+    );
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) return;
+
+    if (response.statusCode == 400) {
+      final dados = jsonDecode(response.body);
+      throw Exception(dados.toString());
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Somente administradores podem inativar produtos.');
+    }
+
+    throw Exception('Erro ao inativar produto.');
   }
 
   Future<List<Map<String, dynamic>>> listarEstoque({
@@ -157,9 +188,7 @@ class EstoqueService {
       }),
     );
 
-    if (response.statusCode == 201) {
-      return;
-    }
+    if (response.statusCode == 201) return;
 
     if (response.statusCode == 400) {
       final dados = jsonDecode(response.body);
@@ -177,7 +206,7 @@ class EstoqueService {
     throw Exception('Erro ao registrar entrada no estoque.');
   }
 
-    Future<List<Map<String, dynamic>>> listarMovimentacoes() async {
+  Future<List<Map<String, dynamic>>> listarMovimentacoes() async {
     final token = await _obterToken();
 
     final url = Uri.parse(
@@ -205,9 +234,62 @@ class EstoqueService {
     }
 
     if (response.statusCode == 403) {
-      throw Exception('Você não tem permissão para visualizar as movimentações.');
+      throw Exception(
+        'Você não tem permissão para visualizar as movimentações.',
+      );
     }
 
     throw Exception('Erro ao carregar o histórico de movimentações.');
+  }
+
+  Future<Map<String, dynamic>> limparEstoque({
+    int? lojaId,
+    bool todas = false,
+  }) async {
+    if (!todas && lojaId == null) {
+      throw Exception('Selecione uma loja para limpar o estoque.');
+    }
+
+    if (todas && lojaId != null) {
+      throw Exception('Selecione uma loja ou todas as lojas.');
+    }
+
+    final token = await _obterToken();
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/estoque/limpar/',
+    );
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode(
+        todas ? {'todas': true} : {'loja': lojaId},
+      ),
+    );
+
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(
+        jsonDecode(response.body),
+      );
+    }
+
+    if (response.statusCode == 400) {
+      final dados = jsonDecode(response.body);
+      throw Exception(dados.toString());
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Somente administradores podem limpar o estoque.');
+    }
+
+    throw Exception('Erro ao limpar o estoque.');
   }
 }

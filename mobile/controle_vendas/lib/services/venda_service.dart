@@ -209,4 +209,40 @@ class VendaService {
 
     throw Exception('Erro ao excluir a venda.');
   }
+
+  Future<Map<String, dynamic>> limparTodasVendas() async {
+    final token = await _authService.obterAccessToken();
+
+    if (token == null) {
+      throw Exception('Usuário não autenticado.');
+    }
+
+    final url = Uri.parse(
+      '${AuthService.baseUrl}/api/vendas/limpar/',
+    );
+
+    final response = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(
+        jsonDecode(response.body),
+      );
+    }
+
+    if (response.statusCode == 401) {
+      throw Exception('Sessão expirada ou token inválido.');
+    }
+
+    if (response.statusCode == 403) {
+      throw Exception('Somente administradores podem limpar as vendas.');
+    }
+
+    throw Exception('Erro ao limpar o histórico de vendas.');
+  }
 }

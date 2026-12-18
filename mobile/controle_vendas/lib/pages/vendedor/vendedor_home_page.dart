@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import '../../main.dart';
 import '../../services/venda_service.dart';
+import '../../services/fechamento_service.dart';
+import '../../services/exportacao_pdf_service.dart';
 import '../admin/vendas/nova_venda_page.dart';
 
 class VendedorHomePage extends StatefulWidget {
@@ -23,15 +25,35 @@ class VendedorHomePage extends StatefulWidget {
 
 class _VendedorHomePageState extends State<VendedorHomePage> {
   final VendaService _vendaService = VendaService();
+  final FechamentoService _fechamentoService = FechamentoService();
+  final ExportacaoPdfService _exportacaoPdfService =
+      ExportacaoPdfService();
 
   List<Map<String, dynamic>> _vendas = [];
   bool _carregando = true;
+  bool _gerandoFechamento = false;
   String? _erro;
 
   @override
   void initState() {
     super.initState();
     _carregarVendas();
+  }
+
+  bool _ehVendaDeHoje(Map<String, dynamic> venda) {
+    try {
+      final dataVenda = DateTime.parse(
+        venda['data_hora'].toString(),
+      ).toLocal();
+
+      final hoje = DateTime.now();
+
+      return dataVenda.year == hoje.year &&
+          dataVenda.month == hoje.month &&
+          dataVenda.day == hoje.day;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _carregarVendas() async {
@@ -41,12 +63,15 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
     });
 
     try {
-      final vendas = await _vendaService.listarVendas();
+      final todasVendas = await _vendaService.listarVendas();
+      final vendasHoje = todasVendas
+          .where(_ehVendaDeHoje)
+          .toList();
 
       if (!mounted) return;
 
       setState(() {
-        _vendas = vendas;
+        _vendas = vendasHoje;
         _carregando = false;
       });
     } catch (e) {
@@ -75,6 +100,10 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
     return 'R\$ ${numero.toStringAsFixed(2).replaceAll('.', ',')}';
   }
 
+  int _inteiro(dynamic valor) {
+    return int.tryParse(valor?.toString() ?? '') ?? 0;
+  }
+
   String _formatarPagamento(String formaPagamento) {
     switch (formaPagamento) {
       case 'DINHEIRO':
@@ -101,6 +130,126 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
     final minuto = dataHora.minute.toString().padLeft(2, '0');
 
     return '$dia/$mes/$ano às $hora:$minuto';
+  }
+
+  String _dataAtualParaApi() {
+    final hoje = DateTime.now();
+    final ano = hoje.year.toString();
+    final mes = hoje.month.toString().padLeft(2, '0');
+    final dia = hoje.day.toString().padLeft(2, '0');
+
+    return '$ano-$mes-$dia';
+  }
+
+  Future<void> _gerarFechamentoPdf() async {
+    setState(() {
+      _gerandoFechamento = true;
+    });
+
+    try {
+      final data = _dataAtualParaApi();
+
+      final resultado = await _fechamentoService.consultarFechamento(
+        lojaId: widget.lojaId,
+        data: data,
+      );
+
+      if (!mounted) return;
+
+      // Garante que o PDF identifique corretamente a loja
+      // e a data consultada.
+      final fechamento = <String, dynamic>{
+        ...resultado,
+        'loja': widget.nomeLoja,
+        'data': data,
+      };
+
+      final quantidadeVendas = _inteiro(
+        fechamento['quantidade_vendas'],
+      );
+
+      final unidadesVendidas = _inteiro(
+        fechamento['total_unidades_vendidas'],
+      );
+
+      final faturamento = fechamento['faturamento_total'];
+
+      final compartilhar = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Fechamento diário'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.nomeLoja),
+              const SizedBox(height: 16),
+              const Text(
+                'Resumo do dia',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text('Vendas realizadas: $quantidadeVendas'),
+              const SizedBox(height: 6),
+              Text('Unidades vendidas: $unidadesVendidas'),
+              const SizedBox(height: 6),
+              Text(
+                'Faturamento total: ${_formatarValor(faturamento)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.roxo,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Deseja gerar e compartilhar o PDF deste fechamento?',
+                style: TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(context, true),
+              icon: const Icon(Icons.picture_as_pdf),
+              label: const Text('Compartilhar PDF'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.roxo,
+                foregroundColor: AppColors.branco,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (compartilhar != true || !mounted) return;
+
+      await _exportacaoPdfService.exportarFechamento(fechamento);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Erro ao gerar fechamento: '
+            '${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _gerandoFechamento = false;
+        });
+      }
+    }
   }
 
   Future<void> _abrirNovaVenda() async {
@@ -295,7 +444,7 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Total em vendas',
+                    'Total em vendas de hoje',
                     style: TextStyle(
                       color: AppColors.branco,
                       fontSize: 15,
@@ -312,7 +461,7 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '${_vendas.length} vendas registradas',
+                    '${_vendas.length} vendas registradas hoje',
                     style: const TextStyle(
                       color: AppColors.branco,
                     ),
@@ -346,10 +495,47 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
             ),
           ),
 
+          const SizedBox(height: 12),
+
+          SizedBox(
+            height: 52,
+            child: ElevatedButton.icon(
+              onPressed: _gerandoFechamento
+                  ? null
+                  : _gerarFechamentoPdf,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.roxo,
+                foregroundColor: AppColors.branco,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: _gerandoFechamento
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.branco,
+                      ),
+                    )
+                  : const Icon(Icons.picture_as_pdf),
+              label: Text(
+                _gerandoFechamento
+                    ? 'Preparando fechamento...'
+                    : 'Fechamento diário (PDF)',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ),
+
           const SizedBox(height: 28),
 
           const Text(
-            'Minhas vendas',
+            'Minhas vendas de hoje',
             style: TextStyle(
               color: AppColors.roxoEscuro,
               fontSize: 20,
@@ -371,7 +557,7 @@ class _VendedorHomePageState extends State<VendedorHomePage> {
                   ),
                   SizedBox(height: 12),
                   Text(
-                    'Nenhuma venda registrada.',
+                    'Nenhuma venda registrada hoje.',
                     style: TextStyle(
                       color: AppColors.textoSecundario,
                     ),

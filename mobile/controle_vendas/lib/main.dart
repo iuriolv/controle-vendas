@@ -131,38 +131,41 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           );
-  } else if (perfil['tipo_usuario'] == 'VENDEDOR') {
-    final loja = perfil['loja'];
+        } else if (perfil['tipo_usuario'] == 'VENDEDOR') {
+          final loja = perfil['loja'];
 
-    if (loja == null) {
-      throw Exception('Vendedor não possui loja vinculada.');
-    }
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (context) => VendedorHomePage(
-          username: perfil['username'].toString(),
-          lojaId: loja['id'] as int,
-          nomeLoja: loja['nome'].toString(),
-          onLogout: () async {
-            await _authService.logout();
-
-            if (!context.mounted) return;
-
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(
-                builder: (context) => const LoginPage(),
-              ),
-              (route) => false,
+          if (loja == null) {
+            throw Exception(
+              'Vendedor não possui loja vinculada.',
             );
-          },
-        ),
-      ),
-    );
-  } else {
-    throw Exception('Tipo de usuário não reconhecido.');
-  }
+          }
 
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (context) => VendedorHomePage(
+                username: perfil['username'].toString(),
+                lojaId: loja['id'] as int,
+                nomeLoja: loja['nome'].toString(),
+                onLogout: () async {
+                  await _authService.logout();
+
+                  if (!context.mounted) return;
+
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                      builder: (context) => const LoginPage(),
+                    ),
+                    (route) => false,
+                  );
+                },
+              ),
+            ),
+          );
+        } else {
+          throw Exception(
+            'Tipo de usuário não reconhecido.',
+          );
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

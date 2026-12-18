@@ -18,7 +18,10 @@ class _EstoquePageState extends State<EstoquePage> {
   List<Map<String, dynamic>> _produtos = [];
   List<Map<String, dynamic>> _estoques = [];
   int? _lojaSelecionada;
+  int? _inativandoProdutoId;
+
   bool _carregando = true;
+  bool _limpandoEstoque = false;
   String? _erro;
 
   @override
@@ -170,6 +173,160 @@ class _EstoquePageState extends State<EstoquePage> {
     }
   }
 
+  Future<void> _inativarProduto(
+    Map<String, dynamic> estoque,
+  ) async {
+    if (_inativandoProdutoId != null || _limpandoEstoque) return;
+
+    final produtoId = estoque['produto'] as int;
+    final nomeProduto = estoque['produto_nome'].toString();
+
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Inativar produto'),
+          content: Text(
+            'Deseja realmente inativar "$nomeProduto"?\n\n'
+            'O produto deixará de aparecer nas novas vendas e nas '
+            'operações de estoque.\n\n'
+            'O histórico de vendas e movimentações será preservado. '
+            'A quantidade existente não será apagada.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Inativar produto'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmado != true || !mounted) return;
+
+    setState(() {
+      _inativandoProdutoId = produtoId;
+    });
+
+    try {
+      await _estoqueService.inativarProduto(produtoId);
+
+      if (!mounted) return;
+
+      await _carregarDados();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Produto "$nomeProduto" inativado com sucesso!',
+          ),
+          backgroundColor: AppColors.verde,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _mostrarErro(e);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _inativandoProdutoId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _limparEstoque({required bool todas}) async {
+    if (_limpandoEstoque || _lojaSelecionada == null) return;
+
+    final nomeLoja = _lojas.firstWhere(
+      (loja) => loja['id'] == _lojaSelecionada,
+      orElse: () => {'nome': 'Loja selecionada'},
+    )['nome'].toString();
+
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Confirmar limpeza de estoque'),
+          content: Text(
+            todas
+                ? 'Tem certeza de que deseja zerar o estoque de TODAS as lojas? '
+                    'Essa operação não poderá ser desfeita pelo aplicativo.'
+                : 'Tem certeza de que deseja zerar todo o estoque da loja '
+                    '$nomeLoja? Essa operação não poderá ser desfeita pelo aplicativo.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmar limpeza'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmado != true || !mounted) return;
+
+    setState(() {
+      _limpandoEstoque = true;
+    });
+
+    try {
+      final resultado = await _estoqueService.limparEstoque(
+        lojaId: todas ? null : _lojaSelecionada,
+        todas: todas,
+      );
+
+      if (!mounted) return;
+
+      await _carregarDados();
+
+      if (!mounted) return;
+
+      final produtos = resultado['produtos_ajustados'] ?? 0;
+      final quantidade = resultado['quantidade_total'] ?? 0;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Limpeza concluída! $produtos produtos ajustados, '
+            '$quantidade unidades removidas.',
+          ),
+          backgroundColor: AppColors.verde,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _mostrarErro(e);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _limpandoEstoque = false;
+        });
+      }
+    }
+  }
+
   void _mostrarErro(Object erro) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -199,7 +356,10 @@ class _EstoquePageState extends State<EstoquePage> {
       floatingActionButton: _lojas.isEmpty
           ? null
           : FloatingActionButton.extended(
-              onPressed: _registrarEntrada,
+              onPressed: _limpandoEstoque ||
+                      _inativandoProdutoId != null
+                  ? null
+                  : _registrarEntrada,
               backgroundColor: AppColors.roxo,
               foregroundColor: AppColors.branco,
               icon: const Icon(Icons.add),
@@ -270,8 +430,57 @@ class _EstoquePageState extends State<EstoquePage> {
               child: Text(loja['nome'].toString()),
             );
           }).toList(),
-          onChanged: _selecionarLoja,
+          onChanged: _limpandoEstoque ||
+                  _inativandoProdutoId != null
+              ? null
+              : _selecionarLoja,
         ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: _limpandoEstoque ||
+                  _inativandoProdutoId != null
+              ? null
+              : () => _limparEstoque(todas: false),
+          icon: const Icon(
+            Icons.delete_outline,
+            color: Colors.red,
+          ),
+          label: const Text('Limpar estoque desta loja'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red,
+            side: const BorderSide(color: Colors.red),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _limpandoEstoque ||
+                  _inativandoProdutoId != null
+              ? null
+              : () => _limparEstoque(todas: true),
+          icon: const Icon(
+            Icons.delete_forever,
+            color: Colors.red,
+          ),
+          label: const Text('Limpar estoque de todas as lojas'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red,
+            side: const BorderSide(color: Colors.red),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+        ),
+        if (_limpandoEstoque) ...[
+          const SizedBox(height: 12),
+          const Center(
+            child: Column(
+              children: [
+                CircularProgressIndicator(color: AppColors.roxo),
+                SizedBox(height: 8),
+                Text('Realizando limpeza do estoque...'),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -285,7 +494,9 @@ class _EstoquePageState extends State<EstoquePage> {
               ),
             ),
             TextButton.icon(
-              onPressed: _cadastrarProduto,
+              onPressed: _inativandoProdutoId != null
+                  ? null
+                  : _cadastrarProduto,
               icon: const Icon(Icons.add),
               label: const Text('Novo produto'),
             ),
@@ -303,6 +514,9 @@ class _EstoquePageState extends State<EstoquePage> {
             ),
           ),
         ..._estoques.map((estoque) {
+          final produtoId = estoque['produto'] as int;
+          final inativando = _inativandoProdutoId == produtoId;
+
           return Card(
             color: AppColors.branco,
             elevation: 0,
@@ -336,10 +550,26 @@ class _EstoquePageState extends State<EstoquePage> {
               subtitle: Text(
                 'Quantidade disponível: ${estoque['quantidade']}',
               ),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: AppColors.textoSecundario,
-              ),
+              trailing: inativando
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.red,
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: 'Inativar produto',
+                      icon: const Icon(
+                        Icons.block,
+                        color: Colors.red,
+                      ),
+                      onPressed: _inativandoProdutoId != null ||
+                              _limpandoEstoque
+                          ? null
+                          : () => _inativarProduto(estoque),
+                    ),
             ),
           );
         }),

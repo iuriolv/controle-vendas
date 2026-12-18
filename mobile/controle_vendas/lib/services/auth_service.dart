@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
-class AuthService {
-  static const String baseUrl = 'https://controle-vendas-api-hf1h.onrender.com';
+class AuthService { static const String baseUrl ='https://controle-vendas-api-hf1h.onrender.com';
 
   static const FlutterSecureStorage _storage =
       FlutterSecureStorage();
@@ -63,15 +62,16 @@ class AuthService {
     required String access,
     required String refresh,
   }) async {
-    await _storage.write(
-      key: 'access_token',
-      value: access,
-    );
-
-    await _storage.write(
-      key: 'refresh_token',
-      value: refresh,
-    );
+    await Future.wait([
+      _storage.write(
+        key: 'access_token',
+        value: access,
+      ),
+      _storage.write(
+        key: 'refresh_token',
+        value: refresh,
+      ),
+    ]);
   }
 
   Future<String?> obterAccessToken() async {

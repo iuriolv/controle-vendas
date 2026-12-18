@@ -18,6 +18,7 @@ class _VendasPageState extends State<VendasPage> {
   List<Map<String, dynamic>> _vendas = [];
   Map<int, String> _nomesLojas = {};
   bool _carregando = true;
+  bool _limpandoVendas = false;
   String? _erro;
 
   @override
@@ -45,12 +46,10 @@ class _VendasPageState extends State<VendasPage> {
 
       setState(() {
         _vendas = vendas;
-
         _nomesLojas = {
           for (final loja in lojas)
             loja['id'] as int: loja['nome'].toString(),
         };
-
         _carregando = false;
       });
     } catch (e) {
@@ -77,9 +76,7 @@ class _VendasPageState extends State<VendasPage> {
     }
   }
 
-  Future<void> _editarVenda(
-    Map<String, dynamic> venda,
-  ) async {
+  Future<void> _editarVenda(Map<String, dynamic> venda) async {
     final resultado = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (context) => NovaVendaPage(
@@ -107,15 +104,11 @@ class _VendasPageState extends State<VendasPage> {
           ),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(false);
-              },
+              onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Cancelar'),
             ),
             TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(true);
-              },
+              onPressed: () => Navigator.of(context).pop(true),
               style: TextButton.styleFrom(
                 foregroundColor: Colors.red,
               ),
@@ -129,9 +122,7 @@ class _VendasPageState extends State<VendasPage> {
     if (confirmar != true || !mounted) return;
 
     try {
-      await _vendaService.excluirVenda(
-        venda['id'] as int,
-      );
+      await _vendaService.excluirVenda(venda['id'] as int);
 
       if (!mounted) return;
 
@@ -152,6 +143,79 @@ class _VendasPageState extends State<VendasPage> {
           ),
         ),
       );
+    }
+  }
+
+  Future<void> _confirmarLimpezaVendas() async {
+    final quantidade = _vendas.length;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Limpar todas as vendas?'),
+          content: Text(
+            'Esta ação excluirá permanentemente as $quantidade vendas '
+            'de todas as lojas e os respectivos itens vendidos.\n\n'
+            'O estoque atual, os produtos e o histórico de movimentações '
+            'serão preservados.\n\n'
+            'Essa operação não poderá ser desfeita. Deseja continuar?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.red,
+              ),
+              child: const Text('Limpar todas'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    setState(() {
+      _limpandoVendas = true;
+    });
+
+    try {
+      final resultado = await _vendaService.limparTodasVendas();
+
+      if (!mounted) return;
+
+      final excluidas = resultado['vendas_excluidas'] ?? 0;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$excluidas vendas excluídas com sucesso!',
+          ),
+        ),
+      );
+
+      await _carregarVendas();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _limpandoVendas = false;
+        });
+      }
     }
   }
 
@@ -185,7 +249,6 @@ class _VendasPageState extends State<VendasPage> {
 
   String _formatarValor(dynamic valor) {
     final numero = double.tryParse(valor.toString()) ?? 0;
-
     return 'R\$ ${numero.toStringAsFixed(2).replaceAll('.', ',')}';
   }
 
@@ -268,6 +331,32 @@ class _VendasPageState extends State<VendasPage> {
             color: AppColors.textoSecundario,
           ),
         ),
+        const SizedBox(height: 16),
+
+        OutlinedButton.icon(
+          onPressed: _limpandoVendas ? null : _confirmarLimpezaVendas,
+          icon: _limpandoVendas
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.red,
+                  ),
+                )
+              : const Icon(Icons.delete_sweep_outlined),
+          label: Text(
+            _limpandoVendas
+                ? 'Limpando vendas...'
+                : 'Limpar todas as vendas',
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.red,
+            side: const BorderSide(color: Colors.red),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+        ),
+
         const SizedBox(height: 20),
 
         Card(
@@ -347,39 +436,25 @@ class _VendasPageState extends State<VendasPage> {
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 14),
-
-                  _informacao(
-                    Icons.store_outlined,
-                    nomeLoja,
-                  ),
-
+                  _informacao(Icons.store_outlined, nomeLoja),
                   const SizedBox(height: 8),
-
                   _informacao(
                     Icons.person_outline,
                     venda['usuario'].toString(),
                   ),
-
                   const SizedBox(height: 8),
-
                   _informacao(
                     Icons.payment_outlined,
                     _formatarPagamento(
                       venda['forma_pagamento'].toString(),
                     ),
                   ),
-
                   const SizedBox(height: 8),
-
                   _informacao(
                     Icons.calendar_today_outlined,
-                    _formatarData(
-                      venda['data_hora'].toString(),
-                    ),
+                    _formatarData(venda['data_hora'].toString()),
                   ),
-
                   if (venda['observacao'] != null &&
                       venda['observacao'].toString().isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -388,13 +463,8 @@ class _VendasPageState extends State<VendasPage> {
                       venda['observacao'].toString(),
                     ),
                   ],
-
                   const SizedBox(height: 12),
-
-                  const Divider(
-                    color: AppColors.borda,
-                  ),
-
+                  const Divider(color: AppColors.borda),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
@@ -409,12 +479,9 @@ class _VendasPageState extends State<VendasPage> {
                           foregroundColor: AppColors.roxo,
                         ),
                       ),
-
                       const SizedBox(width: 8),
-
                       TextButton.icon(
-                        onPressed: () =>
-                            _confirmarExclusao(venda),
+                        onPressed: () => _confirmarExclusao(venda),
                         icon: const Icon(
                           Icons.delete_outline,
                           size: 18,
