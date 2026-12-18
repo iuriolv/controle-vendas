@@ -235,3 +235,31 @@ class LimparEstoqueView(APIView):
             'produtos_ajustados': produtos_ajustados,
             'quantidade_total': quantidade_total,
         })
+
+class InativarProdutoView(APIView):
+    permission_classes = [EstoquePermission]
+
+    def post(self, request, pk):
+        if request.user.tipo_usuario != 'ADMINISTRADOR':
+            raise PermissionDenied(
+                'Somente administradores podem inativar produtos.'
+            )
+
+        with transaction.atomic():
+            try:
+                produto = Produto.objects.select_for_update().get(
+                    pk=pk,
+                    ativo=True,
+                )
+            except Produto.DoesNotExist:
+                raise ValidationError({
+                    'produto': 'Produto nao encontrado ou ja inativo.'
+                })
+
+            produto.ativo = False
+            produto.save(update_fields=['ativo'])
+
+        return Response({
+            'mensagem': 'Produto inativado com sucesso.',
+            'produto': produto.nome,
+        })
