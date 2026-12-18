@@ -4,13 +4,14 @@ from decimal import Decimal
 from django.db.models import Sum, Count
 from django.utils import timezone
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
-from rest_framework.exceptions import ValidationError, MethodNotAllowed
+from rest_framework.exceptions import ValidationError, MethodNotAllowed, PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from apps.lojas.models import Loja
 from .models import Venda, ItemVenda
 from .serializers import VendaSerializer
 from .permissions import VendaPermission
+from django.db import transaction
 
 class VendaListCreateView(ListCreateAPIView):
     serializer_class = VendaSerializer
@@ -342,4 +343,25 @@ class FechamentoPeriodoView(APIView):
             'faturamento_vendas_sem_itens': (
                 f"{faturamento_sem_itens:.2f}"
             ),
+        })
+
+class LimparVendasView(APIView):
+    permission_classes = [VendaPermission]
+
+    def post(self, request):
+        if request.user.tipo_usuario != 'ADMINISTRADOR':
+            raise PermissionDenied(
+                'Somente administradores podem limpar as vendas.'
+            )
+
+        with transaction.atomic():
+            quantidade_vendas = Venda.objects.count()
+            quantidade_itens = ItemVenda.objects.count()
+
+            Venda.objects.all().delete()
+
+        return Response({
+            'mensagem': 'Histórico de vendas limpo com sucesso.',
+            'vendas_excluidas': quantidade_vendas,
+            'itens_excluidos': quantidade_itens,
         })
